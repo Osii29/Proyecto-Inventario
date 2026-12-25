@@ -106,6 +106,16 @@ def color_for(mode: str, key: str) -> str:
 
 
 _FONT_CACHE: dict[str, str] = {}
+_CTK_FONT_CACHE: dict[tuple[str, int, str], ctk.CTkFont] = {}
+
+
+def _cached_font(family: str, size: int, weight: str = "normal") -> ctk.CTkFont:
+    key = (family, size, weight)
+    font = _CTK_FONT_CACHE.get(key)
+    if font is None:
+        font = ctk.CTkFont(family=family, size=size, weight=weight)
+        _CTK_FONT_CACHE[key] = font
+    return font
 
 
 def _resolve_family(candidates: tuple[str, ...], fallback: str) -> str:
@@ -139,43 +149,39 @@ def mono_family() -> str:
 
 
 def font_title() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=26, weight="normal")
+    return _cached_font(ui_family(), 26, "normal")
 
 
 def font_section() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=16, weight="normal")
+    return _cached_font(ui_family(), 16, "normal")
 
 
 def font_wordmark() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=16, weight="bold")
+    return _cached_font(ui_family(), 16, "bold")
 
 
 def font_body() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=14, weight="normal")
+    return _cached_font(ui_family(), 14, "normal")
 
 
 def font_body_medium() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=14, weight="bold")
+    return _cached_font(ui_family(), 14, "bold")
 
 
 def font_small() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=13, weight="normal")
+    return _cached_font(ui_family(), 13, "normal")
 
 
 def font_meta() -> ctk.CTkFont:
-    return ctk.CTkFont(family=ui_family(), size=12, weight="normal")
+    return _cached_font(ui_family(), 12, "normal")
 
 
 def font_mono(size: int = 13, bold: bool = False) -> ctk.CTkFont:
-    return ctk.CTkFont(
-        family=mono_family(),
-        size=size,
-        weight="bold" if bold else "normal",
-    )
+    return _cached_font(mono_family(), size, "bold" if bold else "normal")
 
 
 def font_kpi() -> ctk.CTkFont:
-    return ctk.CTkFont(family=mono_family(), size=28, weight="bold")
+    return _cached_font(mono_family(), 28, "bold")
 
 
 def format_sku(id_visible: int | str) -> str:

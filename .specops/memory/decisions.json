@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "decisions": [
+    {
+      "spec": "performance-and-core-upgrades",
+      "date": "2026-12-25",
+      "category": "database",
+      "decision": "Explicitly close SQLite connections via @contextmanager in main._conectar()",
+      "rationale": "Avoids Windows file locks (WinError 32) and ResourceWarnings from unclosed sqlite3.Connection objects."
+    },
+    {
+      "spec": "performance-and-core-upgrades",
+      "date": "2026-12-25",
+      "category": "performance",
+      "decision": "Cache CTk views and CTkFont instances, debounce search (120ms) and chart redraws (30ms), lazy-import pandas",
+      "rationale": "Improves perceived fluidity and startup latency in CustomTkinter desktop app without adding dependencies."
+    }
+  ]
+}

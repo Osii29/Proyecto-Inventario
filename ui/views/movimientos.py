@@ -44,9 +44,11 @@ class MovimientosView(ctk.CTkFrame):
         super().__init__(master, fg_color="transparent")
         self.app = app
         self._productos: list[tuple[Any, ...]] = []
+        self._all_history: list[tuple[Any, ...]] = []
         self._selected_product: tuple[Any, ...] | None = None
         self._op_type = "compra"
         self._history_filter = "all"
+        self._history_search_after_id: str | None = None
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(4, weight=1)
@@ -142,7 +144,13 @@ class MovimientosView(ctk.CTkFrame):
         )
         self.suggestions_frame.grid_remove()
 
-        # Row 3: live calculation preview
+        # Row 3: optional note + live calculation preview
+        self.note_entry = make_input(card, placeholder="Nota o referencia (opcional)")
+        self.note_entry.grid(
+            row=3, column=0, columnspan=4, sticky="ew", padx=SPACE_5, pady=(SPACE_3, 0)
+        )
+        self.note_entry.bind("<Return>", lambda _e: self._submit_movement())
+
         self.preview_label = ctk.CTkLabel(
             card,
             text="Selecciona un producto y escribe la cantidad para calcular el monto",
@@ -151,7 +159,7 @@ class MovimientosView(ctk.CTkFrame):
             anchor="w",
         )
         self.preview_label.grid(
-            row=3, column=0, columnspan=4, sticky="ew", padx=SPACE_5, pady=(SPACE_3, SPACE_4)
+            row=4, column=0, columnspan=4, sticky="ew", padx=SPACE_5, pady=(SPACE_2, SPACE_4)
         )
 
     def _build_history_toolbar(self) -> None:
@@ -200,16 +208,17 @@ class MovimientosView(ctk.CTkFrame):
             font=font_small(),
         )
         self.history_search.pack(side="left", fill="both", expand=True, padx=(0, SPACE_2))
-        self.history_search.bind("<KeyRelease>", lambda _e: self._load_history())
+        self.history_search.bind("<KeyRelease>", self._schedule_history_filter)
 
     def _build_history_table(self) -> None:
         columns = [
-            {"id": "sku", "label": "Código", "width": 96, "anchor": "w", "stretch": False},
-            {"id": "producto", "label": "Producto", "width": 240, "anchor": "w", "stretch": True},
-            {"id": "fecha", "label": "Fecha", "width": 168, "anchor": "w", "stretch": False},
-            {"id": "tipo", "label": "Operación", "width": 112, "anchor": "w", "stretch": False},
-            {"id": "cantidad", "label": "Cantidad", "width": 112, "anchor": "e", "stretch": False},
-            {"id": "monto", "label": "Monto", "width": 124, "anchor": "e", "stretch": False},
+            {"id": "sku", "label": "Código", "width": 88, "anchor": "w", "stretch": False},
+            {"id": "producto", "label": "Producto", "width": 200, "anchor": "w", "stretch": True},
+            {"id": "fecha", "label": "Fecha", "width": 156, "anchor": "w", "stretch": False},
+            {"id": "tipo", "label": "Operación", "width": 96, "anchor": "w", "stretch": False},
+            {"id": "cantidad", "label": "Cantidad", "width": 96, "anchor": "e", "stretch": False},
+            {"id": "monto", "label": "Monto", "width": 112, "anchor": "e", "stretch": False},
+            {"id": "nota", "label": "Nota", "width": 180, "anchor": "w", "stretch": True},
         ]
         self.table = DataTable(
             self,
@@ -227,12 +236,21 @@ class MovimientosView(ctk.CTkFrame):
 
     def refresh(self) -> None:
         self._productos = main.ConsultarInventario()
+        self._all_history = main.ConsultarHistorial()
         if self._selected_product is not None:
             sel_id = self._selected_product[0]
             match = next((p for p in self._productos if p[0] == sel_id), None)
             self._selected_product = match
         self._update_preview()
-        self._load_history()
+        self._render_history()
+
+    def _schedule_history_filter(self, _event: Any = None) -> None:
+        if self._history_search_after_id is not None:
+            try:
+                self.after_cancel(self._history_search_after_id)
+            except Exception:
+                pass
+        self._history_search_after_id = self.after(120, self._render_history)
 
     def _on_op_change(self, op: str) -> None:
         self._op_type = op
@@ -240,7 +258,7 @@ class MovimientosView(ctk.CTkFrame):
 
     def _on_history_filter_change(self, mode: str) -> None:
         self._history_filter = mode
-        self._load_history()
+        self._render_history()
 
     def _on_product_search(self, _event: Any = None) -> None:
         text = self.product_entry.get().strip().lower()
@@ -265,7 +283,7 @@ class MovimientosView(ctk.CTkFrame):
             return
 
         for prod in matches:
-            id_vis, nombre, cantidad, _precio, _costo, unidad, _del = prod
+            id_vis, nombre, cantidad, _precio, _costo, unidad = prod[:6]
             label = f"{format_sku(id_vis)}   {nombre}   ·   {format_qty(cantidad)} {unidad}"
             ctk.CTkButton(
                 self.suggestions_frame,
@@ -300,7 +318,7 @@ class MovimientosView(ctk.CTkFrame):
             )
             return
 
-        _id, _nombre, stock, precio, costo, unidad, _del = self._selected_product
+        _id, _nombre, stock, precio, costo, unidad = self._selected_product[:6]
         unit_price = precio if self._op_type == "venta" else costo
         raw_qty = self.qty_entry.get().strip().replace(",", ".")
         try:
@@ -343,8 +361,10 @@ class MovimientosView(ctk.CTkFrame):
                 raise ValueError("Selecciona un producto de la lista")
             id_producto = int(self._selected_product[0])
             cantidad = parse_float(self.qty_entry.get(), "la cantidad")
-            main.RegistrarMovimiento(id_producto, self._op_type, cantidad)
+            nota = self.note_entry.get().strip()
+            main.RegistrarMovimiento(id_producto, self._op_type, cantidad, nota=nota)
             self.qty_entry.delete(0, "end")
+            self.note_entry.delete(0, "end")
             self.refresh()
             op_label = "Venta" if self._op_type == "venta" else "Compra"
             self.toast.show(
@@ -353,11 +373,12 @@ class MovimientosView(ctk.CTkFrame):
         except (ValueError, TypeError) as err:
             self.toast.show(str(err), "error")
 
-    def _load_history(self) -> None:
+    def _render_history(self) -> None:
         query = self.history_search.get().strip().lower()
         rows: list[tuple[str, tuple[Any, ...], tuple[str, ...]]] = []
-        for mov in main.ConsultarHistorial():
-            id_op, id_vis, nombre, fecha, tipo, cantidad, monto = mov
+        for mov in self._all_history:
+            id_op, id_vis, nombre, fecha, tipo, cantidad, monto = mov[:7]
+            nota = mov[7] if len(mov) > 7 else ""
             tipo_norm = (tipo or "").strip().lower()
             if self._history_filter != "all" and tipo_norm != self._history_filter:
                 continue
@@ -366,6 +387,7 @@ class MovimientosView(ctk.CTkFrame):
                 query not in str(id_vis or "").lower()
                 and query not in prod_name.lower()
                 and query not in (fecha or "").lower()
+                and query not in (nota or "").lower()
             ):
                 continue
 
@@ -382,6 +404,7 @@ class MovimientosView(ctk.CTkFrame):
                         "Venta" if is_sale else "Compra",
                         signed_qty,
                         format_currency(monto),
+                        nota or "—",
                     ),
                     ("sale",) if is_sale else ("purchase",),
                 )

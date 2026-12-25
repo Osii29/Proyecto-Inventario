@@ -6,6 +6,7 @@ from typing import Any
 
 import customtkinter as ctk
 
+import main
 from ui.icons import get_icon
 from ui.theme import (
     MIN_HEIGHT,
@@ -38,9 +39,14 @@ class SistemaInventarioGUI(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
 
-        ctk.set_appearance_mode("Dark")
-        self._theme_mode = "dark"
-        self.umbral_stock = 5.0
+        saved_theme = (main.ObtenerConfiguracion("theme", "dark") or "dark").lower()
+        self._theme_mode = "light" if saved_theme == "light" else "dark"
+        ctk.set_appearance_mode("Light" if self._theme_mode == "light" else "Dark")
+
+        try:
+            self.umbral_stock = float(main.ObtenerConfiguracion("umbral_stock", "5") or "5")
+        except ValueError:
+            self.umbral_stock = 5.0
 
         self.title("Almacén — Gestión de inventario")
         self.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
@@ -51,6 +57,7 @@ class SistemaInventarioGUI(ctk.CTk):
         self.grid_columnconfigure(2, weight=1)
 
         self._nav_items: dict[str, dict[str, Any]] = {}
+        self._views: dict[str, Any] = {}
         self._active_key: str | None = None
         self._current_view: Any = None
 
@@ -58,6 +65,7 @@ class SistemaInventarioGUI(ctk.CTk):
         self._build_divider()
         self._build_content_shell()
         self._bind_shortcuts()
+        self._sync_theme_button()
 
         self.navigate("inventario")
 
@@ -225,23 +233,46 @@ class SistemaInventarioGUI(ctk.CTk):
             return
 
         if self._current_view is not None:
-            self._current_view.destroy()
-            self._current_view = None
+            self._current_view.grid_remove()
 
         self._active_key = key
         self._update_nav_styles()
 
-        view_map = {
-            "inventario": InventarioView,
-            "movimientos": MovimientosView,
-            "informes": InformesView,
-            "configuracion": ConfiguracionView,
-        }
-        view_cls = view_map[key]
-        self._current_view = view_cls(self.content, self)
-        self._current_view.grid(
-            row=0, column=0, sticky="nsew", padx=SPACE_8, pady=(SPACE_6, SPACE_6)
-        )
+        view = self._views.get(key)
+        if view is None:
+            view_map = {
+                "inventario": InventarioView,
+                "movimientos": MovimientosView,
+                "informes": InformesView,
+                "configuracion": ConfiguracionView,
+            }
+            view = view_map[key](self.content, self)
+            view.grid(
+                row=0, column=0, sticky="nsew", padx=SPACE_8, pady=(SPACE_6, SPACE_6)
+            )
+            self._views[key] = view
+        else:
+            view.grid()
+            view.refresh()
+
+        self._current_view = view
+
+    def refresh_all_views(self) -> None:
+        for view in self._views.values():
+            if hasattr(view, "refresh"):
+                view.refresh()
+
+    def _sync_theme_button(self) -> None:
+        if self._theme_mode == "dark":
+            self.theme_button.configure(
+                text="Cambiar a tema claro",
+                image=get_icon("sun", 16, "text_muted"),
+            )
+        else:
+            self.theme_button.configure(
+                text="Cambiar a tema oscuro",
+                image=get_icon("moon", 16, "text_muted"),
+            )
 
     def _update_nav_styles(self) -> None:
         for key, item in self._nav_items.items():
@@ -264,20 +295,12 @@ class SistemaInventarioGUI(ctk.CTk):
         normalized = "light" if str(mode).lower() == "light" else "dark"
         self._theme_mode = normalized
         ctk.set_appearance_mode("Light" if normalized == "light" else "Dark")
+        main.GuardarConfiguracion("theme", normalized)
+        self._sync_theme_button()
 
-        if normalized == "dark":
-            self.theme_button.configure(
-                text="Cambiar a tema claro",
-                image=get_icon("sun", 16, "text_muted"),
-            )
-        else:
-            self.theme_button.configure(
-                text="Cambiar a tema oscuro",
-                image=get_icon("moon", 16, "text_muted"),
-            )
-
-        if self._current_view is not None and hasattr(self._current_view, "apply_theme"):
-            self._current_view.apply_theme(normalized)
+        for view in self._views.values():
+            if hasattr(view, "apply_theme"):
+                view.apply_theme(normalized)
 
 
 if __name__ == "__main__":

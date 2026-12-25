@@ -516,6 +516,7 @@ class CashflowChart(ctk.CTkFrame):
         self._series: list[dict[str, Any]] = []
         self._bar_hitboxes: list[tuple[float, float, float, float, dict[str, Any]]] = []
         self._mode = ctk.get_appearance_mode()
+        self._redraw_after_id: str | None = None
 
         self.grid_rowconfigure(1, weight=1)
         self.grid_columnconfigure(0, weight=1)
@@ -543,10 +544,18 @@ class CashflowChart(ctk.CTkFrame):
 
         self.canvas = tk.Canvas(self, highlightthickness=0, bd=0, height=220)
         self.canvas.grid(row=1, column=0, sticky="nsew", padx=SPACE_4, pady=(0, SPACE_4))
-        self.canvas.bind("<Configure>", lambda _e: self.redraw())
+        self.canvas.bind("<Configure>", self._schedule_redraw)
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", self._on_leave)
         self.apply_theme(self._mode)
+
+    def _schedule_redraw(self, _event: Any = None) -> None:
+        if self._redraw_after_id is not None:
+            try:
+                self.after_cancel(self._redraw_after_id)
+            except Exception:
+                pass
+        self._redraw_after_id = self.after(30, self.redraw)
 
     def apply_theme(self, mode: str) -> None:
         self._mode = mode
@@ -852,6 +861,14 @@ class ProductModal(ctk.CTkToplevel):
         self.entry_costo = self._field(
             body, 3, 0, "Costo de compra", str(data.get("costo", "")), mono=True
         )
+        self.entry_stock_min = self._field(
+            body,
+            3,
+            1,
+            "Stock mínimo (opcional)",
+            str(data.get("stock_minimo", "0")),
+            mono=True,
+        )
 
         self.error_label = ctk.CTkLabel(
             self,
@@ -946,6 +963,7 @@ class ProductModal(ctk.CTkToplevel):
                     "precio": self.entry_precio.get(),
                     "costo": self.entry_costo.get(),
                     "unidad": self.entry_unidad.get(),
+                    "stock_minimo": self.entry_stock_min.get() or "0",
                 }
             )
             self.destroy()

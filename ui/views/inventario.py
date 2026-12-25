@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from typing import Any
 
 import customtkinter as ctk
@@ -42,8 +42,10 @@ class InventarioView(ctk.CTkFrame):
     def __init__(self, master: Any, app: Any) -> None:
         super().__init__(master, fg_color="transparent")
         self.app = app
+        self._all_products: list[tuple[Any, ...]] = []
         self._products_by_id: dict[str, tuple[Any, ...]] = {}
         self._filter_mode = "all"
+        self._search_after_id: str | None = None
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(4, weight=1)
@@ -84,12 +86,22 @@ class InventarioView(ctk.CTkFrame):
         )
         self.subtitle_label.pack(anchor="w", pady=(2, 0))
 
+        header_actions = ctk.CTkFrame(header, fg_color="transparent")
+        header_actions.grid(row=0, column=1, sticky="e")
+
+        make_secondary_button(
+            header_actions,
+            text="Exportar Excel",
+            icon_name="download",
+            command=self.export_catalog_excel,
+        ).pack(side="left", padx=(0, SPACE_2))
+
         make_primary_button(
-            header,
+            header_actions,
             text="Nuevo producto",
             icon_name="plus",
             command=self.open_create_modal,
-        ).grid(row=0, column=1, sticky="e")
+        ).pack(side="left")
 
     def _build_kpis(self) -> None:
         row = ctk.CTkFrame(self, fg_color="transparent")
@@ -139,7 +151,7 @@ class InventarioView(ctk.CTkFrame):
             font=font_small(),
         )
         self.search_entry.pack(side="left", fill="both", expand=True, padx=(0, SPACE_2))
-        self.search_entry.bind("<KeyRelease>", lambda _e: self.refresh())
+        self.search_entry.bind("<KeyRelease>", self._schedule_filter)
 
         self.filter_control = SegmentedFilter(
             bar,
@@ -190,9 +202,17 @@ class InventarioView(ctk.CTkFrame):
     def focus_search(self) -> None:
         self.search_entry.focus_set()
 
+    def _schedule_filter(self, _event: Any = None) -> None:
+        if self._search_after_id is not None:
+            try:
+                self.after_cancel(self._search_after_id)
+            except Exception:
+                pass
+        self._search_after_id = self.after(120, self._render_filtered)
+
     def _on_filter_change(self, mode: str) -> None:
         self._filter_mode = mode
-        self.refresh()
+        self._render_filtered()
 
     def _on_row_select(self, selection: list[str]) -> None:
         state = "normal" if selection else "disabled"
@@ -200,7 +220,12 @@ class InventarioView(ctk.CTkFrame):
         self.btn_delete.configure(state=state)
 
     def refresh(self) -> None:
-        productos = main.ConsultarInventario()
+        self._all_products = main.ConsultarInventario()
+        self._products_by_id = {str(p[0]): p for p in self._all_products}
+        self._render_filtered()
+
+    def _render_filtered(self) -> None:
+        productos = self._all_products
         query = self.search_entry.get().strip().lower()
         umbral = float(self.app.umbral_stock)
 
@@ -214,18 +239,19 @@ class InventarioView(ctk.CTkFrame):
         agotados = 0
 
         rows: list[tuple[str, tuple[Any, ...], tuple[str, ...]]] = []
-        self._products_by_id.clear()
 
         for prod in productos:
-            id_vis, nombre, cantidad, precio, costo, unidad, _deleted = prod
+            id_vis, nombre, cantidad, precio, costo, unidad, _deleted = prod[:7]
+            stock_min = float(prod[7]) if len(prod) > 7 else 0.0
             is_out = cantidad <= 0
-            is_low = (not is_out) and stock_maximo > 0 and cantidad <= limite_alerta
+            if stock_min > 0:
+                is_low = (not is_out) and cantidad <= stock_min
+            else:
+                is_low = (not is_out) and stock_maximo > 0 and cantidad <= limite_alerta
             if is_out:
                 agotados += 1
             elif is_low:
                 bajos += 1
-
-            self._products_by_id[str(id_vis)] = prod
 
             if query and (query not in str(id_vis).lower() and query not in nombre.lower()):
                 continue
@@ -286,6 +312,21 @@ class InventarioView(ctk.CTkFrame):
         self.table.set_rows(rows)
         self._on_row_select([])
 
+    def export_catalog_excel(self) -> None:
+        filepath = filedialog.asksaveasfilename(
+            title="Exportar catálogo a Excel",
+            defaultextension=".xlsx",
+            initialfile="catalogo_inventario.xlsx",
+            filetypes=[("Libro de Excel", "*.xlsx")],
+        )
+        if not filepath:
+            return
+        try:
+            main.ExportarInventarioExcel(filepath)
+            self.toast.show(f"Catálogo guardado en {filepath}", "success")
+        except (ValueError, OSError) as err:
+            self.toast.show(str(err), "error")
+
     def open_create_modal(self) -> None:
         def handle_create(values: dict[str, str]) -> None:
             unidad = values["unidad"].strip()
@@ -295,7 +336,10 @@ class InventarioView(ctk.CTkFrame):
             cantidad = parse_float(values["cantidad"], "la cantidad")
             precio = parse_float(values["precio"], "el precio")
             costo = parse_float(values["costo"], "el costo")
-            main.CrearProducto(id_vis, values["nombre"], cantidad, precio, costo, unidad)
+            stock_min = parse_float(values.get("stock_minimo") or "0", "el stock mínimo")
+            main.CrearProducto(
+                id_vis, values["nombre"], cantidad, precio, costo, unidad, stock_min
+            )
             self.refresh()
             self.toast.show(f"Producto {format_sku(id_vis)} registrado", "success")
 
@@ -313,13 +357,15 @@ class InventarioView(ctk.CTkFrame):
         prod = self._products_by_id.get(sel[0])
         if not prod:
             return
-        id_actual, nombre, cantidad, precio, costo, unidad, _deleted = prod
+        id_actual, nombre, cantidad, precio, costo, unidad, _deleted = prod[:7]
+        stock_min_actual = prod[7] if len(prod) > 7 else 0
 
         def handle_edit(values: dict[str, str]) -> None:
             nuevo_id = parse_int(values["id"], "el código")
             cant_val = parse_float(values["cantidad"], "la cantidad")
             precio_val = parse_float(values["precio"], "el precio")
             costo_val = parse_float(values["costo"], "el costo")
+            stock_min_val = parse_float(values.get("stock_minimo") or "0", "el stock mínimo")
             main.ActualizarProducto(
                 int(id_actual),
                 nuevo_id,
@@ -328,6 +374,7 @@ class InventarioView(ctk.CTkFrame):
                 precio_val,
                 costo_val,
                 values["unidad"],
+                stock_min_val,
             )
             self.refresh()
             self.toast.show(f"Producto {format_sku(nuevo_id)} actualizado", "success")
@@ -344,6 +391,7 @@ class InventarioView(ctk.CTkFrame):
                 "precio": precio,
                 "costo": costo,
                 "unidad": unidad,
+                "stock_minimo": stock_min_actual,
             },
         )
 

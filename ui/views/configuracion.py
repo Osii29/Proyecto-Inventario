@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from tkinter import messagebox
+import datetime
+from tkinter import filedialog, messagebox
 from typing import Any
 
 import customtkinter as ctk
@@ -145,7 +146,7 @@ class ConfiguracionView(ctk.CTkFrame):
 
         ctk.CTkLabel(
             card_app,
-            text="Alterna el tema visual o reinicia los códigos cuando el catálogo esté vacío",
+            text="Tema visual, respaldo de base de datos y reinicio de códigos",
             font=font_meta(),
             text_color=token("text_muted"),
             anchor="w",
@@ -161,13 +162,26 @@ class ConfiguracionView(ctk.CTkFrame):
             initial=current_mode,
             on_change=self._on_theme_select,
         )
-        self.theme_segment.pack(side="left", padx=(0, SPACE_3))
+        self.theme_segment.pack(side="left", padx=(0, SPACE_2))
+
+        make_secondary_button(
+            app_controls,
+            "Respaldar",
+            self._backup_db,
+            icon_name="download",
+        ).pack(side="left", padx=(0, SPACE_2))
+
+        make_secondary_button(
+            app_controls,
+            "Restaurar",
+            self._restore_db,
+            icon_name="restore",
+        ).pack(side="left", padx=(0, SPACE_2))
 
         make_secondary_button(
             app_controls,
             "Reiniciar IDs",
             self._reset_ids,
-            icon_name="restore",
         ).pack(side="left")
 
     def _build_catalog_toolbar(self) -> None:
@@ -256,7 +270,7 @@ class ConfiguracionView(ctk.CTkFrame):
         rows: list[tuple[str, tuple[Any, ...], tuple[str, ...]]] = []
 
         for prod in main.ConsultarTodosLosProductos():
-            id_real, id_vis, nombre, cantidad, precio, costo, unidad, deleted = prod
+            id_real, id_vis, nombre, cantidad, precio, costo, unidad, deleted = prod[:8]
             is_deleted = deleted == 1
             if self._catalog_filter == "active" and is_deleted:
                 continue
@@ -292,7 +306,8 @@ class ConfiguracionView(ctk.CTkFrame):
             if val < 0 or val > 100:
                 raise ValueError("El porcentaje debe estar entre 0 y 100")
             self.app.umbral_stock = val
-            self.toast.show(f"Umbral de alerta actualizado a {val:g}%", "success")
+            main.GuardarConfiguracion("umbral_stock", f"{val:g}")
+            self.toast.show(f"Umbral de alerta guardado ({val:g}%)", "success")
         except ValueError as err:
             self.toast.show(str(err), "error")
 
@@ -303,13 +318,15 @@ class ConfiguracionView(ctk.CTkFrame):
         prod = self._rows_by_id.get(sel[0])
         if not prod or prod[7] == 1:
             return
-        _id_real, id_vis, nombre, cantidad, precio, costo, unidad, _deleted = prod
+        _id_real, id_vis, nombre, cantidad, precio, costo, unidad, _deleted = prod[:8]
+        stock_min_actual = prod[8] if len(prod) > 8 else 0
 
         def handle_edit(values: dict[str, str]) -> None:
             nuevo_id = parse_int(values["id"], "el código")
             cant_val = parse_float(values["cantidad"], "la cantidad")
             precio_val = parse_float(values["precio"], "el precio")
             costo_val = parse_float(values["costo"], "el costo")
+            stock_min_val = parse_float(values.get("stock_minimo") or "0", "el stock mínimo")
             main.ActualizarProducto(
                 int(id_vis),
                 nuevo_id,
@@ -318,6 +335,7 @@ class ConfiguracionView(ctk.CTkFrame):
                 precio_val,
                 costo_val,
                 values["unidad"],
+                stock_min_val,
             )
             self.refresh()
             self.toast.show(f"Producto {format_sku(nuevo_id)} actualizado", "success")
@@ -334,6 +352,7 @@ class ConfiguracionView(ctk.CTkFrame):
                 "precio": precio,
                 "costo": costo,
                 "unidad": unidad,
+                "stock_minimo": stock_min_actual,
             },
         )
 
@@ -375,6 +394,41 @@ class ConfiguracionView(ctk.CTkFrame):
             self.refresh()
             self.toast.show(f"Producto {format_sku(id_vis)} eliminado definitivamente", "info")
         except ValueError as err:
+            self.toast.show(str(err), "error")
+
+    def _backup_db(self) -> None:
+        stamp = datetime.date.today().strftime("%Y%m%d")
+        filepath = filedialog.asksaveasfilename(
+            title="Guardar respaldo de base de datos",
+            defaultextension=".db",
+            initialfile=f"respaldo_inventario_{stamp}.db",
+            filetypes=[("Base de datos SQLite", "*.db")],
+        )
+        if not filepath:
+            return
+        try:
+            main.CrearRespaldoDB(filepath)
+            self.toast.show(f"Respaldo creado en {filepath}", "success")
+        except (ValueError, OSError) as err:
+            self.toast.show(str(err), "error")
+
+    def _restore_db(self) -> None:
+        filepath = filedialog.askopenfilename(
+            title="Seleccionar respaldo de base de datos",
+            filetypes=[("Base de datos SQLite", "*.db")],
+        )
+        if not filepath:
+            return
+        if not messagebox.askyesno(
+            "Restaurar base de datos",
+            "Se reemplazará la base de datos actual con el respaldo seleccionado. ¿Deseas continuar?",
+        ):
+            return
+        try:
+            main.RestaurarRespaldoDB(filepath)
+            self.app.refresh_all_views()
+            self.toast.show("Base de datos restaurada correctamente", "success")
+        except (ValueError, OSError) as err:
             self.toast.show(str(err), "error")
 
     def _reset_ids(self) -> None:

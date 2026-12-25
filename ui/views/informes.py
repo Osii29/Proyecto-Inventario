@@ -223,12 +223,13 @@ class InformesView(ctk.CTkFrame):
 
     def _build_table(self) -> None:
         columns = [
-            {"id": "sku", "label": "Código", "width": 96, "anchor": "w", "stretch": False},
-            {"id": "producto", "label": "Producto", "width": 220, "anchor": "w", "stretch": True},
-            {"id": "fecha", "label": "Fecha", "width": 168, "anchor": "w", "stretch": False},
-            {"id": "tipo", "label": "Operación", "width": 112, "anchor": "w", "stretch": False},
-            {"id": "cantidad", "label": "Cantidad", "width": 112, "anchor": "e", "stretch": False},
-            {"id": "monto", "label": "Monto", "width": 124, "anchor": "e", "stretch": False},
+            {"id": "sku", "label": "Código", "width": 88, "anchor": "w", "stretch": False},
+            {"id": "producto", "label": "Producto", "width": 200, "anchor": "w", "stretch": True},
+            {"id": "fecha", "label": "Fecha", "width": 156, "anchor": "w", "stretch": False},
+            {"id": "tipo", "label": "Operación", "width": 96, "anchor": "w", "stretch": False},
+            {"id": "cantidad", "label": "Cantidad", "width": 96, "anchor": "e", "stretch": False},
+            {"id": "monto", "label": "Monto", "width": 112, "anchor": "e", "stretch": False},
+            {"id": "nota", "label": "Nota", "width": 160, "anchor": "w", "stretch": True},
         ]
         self.table = DataTable(
             self,
@@ -300,7 +301,8 @@ class InformesView(ctk.CTkFrame):
         rows: list[tuple[str, tuple[Any, ...], tuple[str, ...]]] = []
 
         for reg in reversed(registros):
-            id_op, id_prod_real, fecha, tipo, cantidad, monto = reg
+            id_op, id_prod_real, fecha, tipo, cantidad, monto = reg[:6]
+            nota = reg[6] if len(reg) > 6 else ""
             tipo_norm = (tipo or "").strip().lower()
             is_sale = tipo_norm == "venta"
             day_key = str(fecha)[:10]
@@ -326,6 +328,7 @@ class InformesView(ctk.CTkFrame):
                         "Venta" if is_sale else "Compra",
                         signed_qty,
                         format_currency(float(monto)),
+                        nota or "—",
                     ),
                     ("sale",) if is_sale else ("purchase",),
                 )

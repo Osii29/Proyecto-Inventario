@@ -1,0 +1,15 @@
+{
+  "id": "performance-and-core-upgrades",
+  "title": "Rendimiento de UI, persistencia SQLite y mejoras funcionales",
+  "type": "feature",
+  "status": "completed",
+  "depth": "standard",
+  "version": "1.0.0",
+  "author": "Osiel Carapia Ruiz",
+  "specopsCreatedWith": "1.8.0",
+  "specopsUpdatedWith": "1.8.0",
+  "created": "2026-12-25T23:10:00Z",
+  "updated": "2026-12-25T23:10:00Z",
+  "specDependencies": [],
+  "relatedSpecs": []
+}
