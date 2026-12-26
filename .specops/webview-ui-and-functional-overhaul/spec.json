@@ -1,0 +1,23 @@
+{
+  "id": "webview-ui-and-functional-overhaul",
+  "title": "Migración a WebView2 + FastAPI local y reacomodo funcional completo",
+  "type": "feature",
+  "status": "completed",
+  "depth": "standard",
+  "version": "1.0.0",
+  "author": "Osiel Carapia Ruiz",
+  "specopsCreatedWith": "1.8.0",
+  "specopsUpdatedWith": "1.8.0",
+  "created": "2026-12-26T01:20:00Z",
+  "updated": "2026-12-26T01:20:00Z",
+  "specDependencies": [
+    {
+      "specId": "performance-and-core-upgrades",
+      "reason": "Builds on hardened SQLite schema, config persistence, notes, min stock, and backup/restore",
+      "required": true
+    }
+  ],
+  "relatedSpecs": [
+    "performance-and-core-upgrades"
+  ]
+}

@@ -1,66 +1,108 @@
-# Sistema de Gestión de Inventario y Punto de Control
+# Almacén — Sistema de Gestión de Inventario
 
-Aplicación de escritorio completa desarrollada en **Python** para el control de inventarios, registro transaccional de compras/ventas y generación automatizada de reportes financieros en Excel. Diseñada bajo una arquitectura que separa la lógica de negocio y persistencia de datos (`main.py`) de la interfaz gráfica de usuario (`gui.py`).
+Aplicación de escritorio local desarrollada en **Python** para el control de existencias, registro transaccional de ventas, compras y ajustes por lote, análisis operativo y exportación de informes a Excel.
+
+Combina un backend en **SQLite** (`main.py`) y una API REST local en **FastAPI / Uvicorn** (`server.py`) servida dentro de una ventana nativa de **Edge WebView2** (`pywebview`), logrando fluidez acelerada por GPU (60 FPS) sin requerir navegador externo ni servidor remoto.
 
 ---
 
 ## Características Principales
 
-* **Gestión CRUD con Borrado Lógico (*Soft Delete*):** Registro, lectura, edición y baja lógica de productos mediante la bandera `IsDeleted`, permitiendo restaurar artículos dados de baja sin comprometer la integridad referencial del historial de operaciones.
-* **Transacciones Atómicas y Seguras:** Uso de bloqueos inmediatos (`BEGIN IMMEDIATE`) y manejo de `rollback` en **SQLite** para evitar condiciones de carrera o inconsistencias en el stock durante el registro de ventas y compras.
-* **Sistema de Alertas de Stock Crítico:** Cálculo dinámico del umbral porcentual configurable que resalta visualmente en la tabla (`⚠ Bajo`) aquellos productos que requieren reabastecimiento.
-* **Búsqueda Predictiva y Autocompletado:** Filtrado en tiempo real (`<KeyRelease>`) tanto en el catálogo general como en el módulo de registro de movimientos por ID visible o nombre del artículo.
-* **Auditoría y Exportación a Excel:** Módulo de consulta por rango de fechas mediante un calendario emergente interactivo propio, con capacidad de exportar el historial financiero directamente a archivos `.xlsx` usando **Pandas**.
+### 1. Inventario
+- **Libro contable abierto**: métricas principales (`Valor en inventario` con costo y margen promedio, `Productos activos` y `Alertas de stock`) dispuestas con divisores finos de `1px`.
+- **Barra proporcional de salud del inventario**: muestra en tiempo real la proporción de artículos en estado `Normal`, `Stock bajo` y `Agotado`, con filtros interactivos al hacer clic.
+- **Vista unificada**: alterna entre `Activos`, `Stock bajo` y `Papelera` (borrado lógico con `IsDeleted` y restauración o eliminación definitiva), además de filtrado por categoría, búsqueda instantánea y ordenamiento por columna.
+- **Medidores lineales de stock**: barra compacta junto a cada cantidad para detectar niveles críticos de un vistazo.
+- **Panel lateral de Kardex**: al seleccionar cualquier producto se abre un drawer con su detalle, margen, historial individual de movimientos y **ajuste rápido de stock** (`+` / `−` con motivo).
+- **Exportación del catálogo**: genera un archivo `.xlsx` con el inventario activo, categorías y stock mínimo.
+
+### 2. Ventas y Compras (por lote)
+- **Flujo de remisión en dos columnas**: catálogo rápido clicable a la izquierda (compatible con lector de código de barras + `Enter`) y lista tipo carrito a la derecha.
+- **Tres tipos de operación**: `Venta`, `Compra` y `Ajuste` (conteo físico o merma sin distorsionar ingresos ni egresos).
+- **Transacciones atómicas por lote**: `RegistrarMovimientoLote` ejecuta toda la remisión dentro de una sola transacción `BEGIN IMMEDIATE` en SQLite; si un solo producto no existe o carece de stock suficiente, se revierte el lote completo.
+- **Controles en vivo**: selectores `− / +`, edición directa de cantidad, validación inline de disponibilidad, nota compartida opcional y cálculo animado del total.
+
+### 3. Historial e Informes
+- **Periodos rápidos y personalizados**: `Hoy`, `7 días`, `30 días`, `Este mes` o rango de fechas libre.
+- **Gráfica espejo interactiva**: curvas suaves Bézier con `Ventas` arriba del eje `0` (ámbar) y `Compras` abajo (grafito cálido), además de guía vertical y lectura exacta al pasar el cursor.
+- **Analítica operativa**: resumen financiero (`Ventas`, `Compras`, `Utilidad estimada`, `Balance neto`, conteo de operaciones y ajustes), lista de **Productos con mayor venta** y lista **Por reabastecer** con cantidad sugerida.
+- **Historial unificado**: tabla única filtrable por tipo (`Todos`, `Ventas`, `Compras`, `Ajustes`) y buscador por código, producto, fecha o nota.
+- **Exportación enriquecida a Excel**: incluye `ID_Operacion`, `Codigo`, `Producto`, `Fecha`, `Tipo_operacion`, `Cantidad`, `Monto` y `Nota`.
+
+### 4. Ajustes y Persistencia
+- **Modal de Ajustes**: configuración de stock mínimo por defecto (en unidades), ruta activa de `inventario.db`, **respaldo y restauración segura** mediante la API nativa `sqlite3.Connection.backup()` (con verificación de integridad y esquema) y reinicio de numeración cuando el catálogo está vacío.
+- **Tema Oscuro / Claro persistente**: rampa cálida de grafito (`#161513`) y papel (`#f7f4ee`) con tipografía unificada **IBM Plex Sans** (`tabular-nums`), almacenada en la tabla `Configuracion` de SQLite.
+- **SQLite endurecido**: ruta determinista de `inventario.db` (compatible con ejecutable `.exe`), modo `WAL`, `PRAGMA foreign_keys = ON`, índices en columnas clave y migraciones idempotentes para bases existentes.
 
 ---
 
-## Tecnologías y Herramientas
+## Tecnologías
 
-* **Lenguaje:** Python 3.x
-* **Interfaz Gráfica (GUI):** `CustomTkinter` (Modo Oscuro) y `tkinter.ttk` (`Treeview`)
-* **Base de Datos:** `SQLite3` (Relacional, índices únicos y llaves foráneas)
-* **Procesamiento de Datos y Reportes:** `Pandas`, `datetime`, `calendar`
+- **Lenguaje**: Python 3.14
+- **Backend y API local**: `SQLite3`, `FastAPI`, `Uvicorn` (`127.0.0.1` en puerto libre)
+- **Ventana nativa de escritorio**: `pywebview` (Edge WebView2, con respaldo automático a `msedge --app`)
+- **Interfaz**: HTML5, CSS3 (transiciones GPU `transform`/`opacity`) y JavaScript vanilla
+- **Exportación a Excel**: `pandas` (importación perezosa para arranque rápido) y `openpyxl`
+- **Empaquetado**: `PyInstaller` (`gui.spec` → `dist/gui.exe`)
 
 ---
 
 ## Estructura del Proyecto
 
 ```text
-├── gui.py               # Interfaz gráfica modular (Vistas: Inventario, Movimientos, Informes, Configuración)
-├── main.py              # Backend, validaciones de negocio, consultas SQL y exportación con Pandas
-├── inventario.db        # Base de datos SQLite (se autogenera al iniciar el sistema)
-└── README.md            # Documentación del proyecto
+├── gui.py               # Lanzador nativo: Uvicorn en hilo local + ventana Edge WebView2
+├── server.py            # API REST local (FastAPI) y diálogos nativos de archivos
+├── main.py              # Lógica de negocio, transacciones SQLite, migraciones, Excel y respaldos
+├── web/
+│   ├── index.html       # Estructura de las 3 vistas, drawer de Kardex y modales
+│   ├── styles.css       # Sistema visual cálido (oscuro/claro), layout abierto y animaciones
+│   └── app.js           # Estado, filtros/ordenamiento en memoria, remisión por lote y gráfica SVG
+├── tests/
+│   └── test_backend.py  # Pruebas unitarias y de endpoints HTTP
+├── gui.spec             # Configuración de PyInstaller
+├── dist/
+│   └── gui.exe          # Ejecutable compilado para Windows
+└── inventario.db        # Base de datos SQLite local (se genera y migra automáticamente)
 ```
 
 ---
 
-## Instalación y Ejecución
+## Instalación y Uso
 
-1. **Clonar el repositorio:**
-   ```bash
-   git clone https://github.com/Osii29/nombre-de-tu-repo-inventario.git
-   cd nombre-de-tu-repo-inventario
-   ```
+### 1. Clonar el repositorio
 
-2. **Instalar las dependencias necesarias:**
-   *(Nota: `openpyxl` es requerido por Pandas para exportar archivos `.xlsx`)*
-   ```bash
-   pip install customtkinter pandas openpyxl
-   ```
+```bash
+git clone https://github.com/Osii29/nombre-de-tu-repo-inventario.git
+cd nombre-de-tu-repo-inventario
+```
 
-3. **Ejecutar la aplicación:**
-   ```bash
-   python gui.py
-   ```
+### 2. Instalar dependencias
 
----
+```bash
+pip install pywebview fastapi uvicorn pandas openpyxl requests pyinstaller
+```
 
-## Módulos del Sistema
+*(En Windows, `pywebview` utiliza el runtime integrado Microsoft Edge WebView2.)*
 
-1. **Consultar Inventario:** Alta de productos con validaciones numéricas estrictas, buscador instantáneo, visualización tabular e indicadores de alerta de stock.
-2. **Registrar Movimiento:** Ingreso de operaciones de `compra` (incrementa stock y calcula costo) o `venta` (valida disponibilidad de inventario, descuenta stock y calcula ingreso).
-3. **Generar Informes:** Selector de fechas interactivo para auditar flujos de efectivo en periodos específicos y exportarlos a hojas de cálculo de Excel.
-4. **Configuración:** Ajuste del porcentaje mínimo de alerta, edición directa de productos, restauración de elementos en papelera y eliminación definitiva de registros.
+### 3. Ejecutar en desarrollo
+
+```bash
+python gui.py
+```
+
+### 4. Ejecutar pruebas automatizadas
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+### 5. Generar el ejecutable de Windows (`dist/gui.exe`)
+
+```bash
+python -m PyInstaller --clean --noconfirm gui.spec
+```
+
+El ejecutable resultante queda en `dist/gui.exe` e incluye los archivos de `web/` y todas las dependencias necesarias. La base de datos `inventario.db` se crea junto al ejecutable.
 
 ---
 

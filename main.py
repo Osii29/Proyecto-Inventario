@@ -57,7 +57,8 @@ def inicializar_db() -> None:
                 Tipo_unidad TEXT NOT NULL,
                 IsDeleted INTEGER NOT NULL DEFAULT 0,
                 ID_Visible INTEGER UNIQUE,
-                Stock_Minimo REAL NOT NULL DEFAULT 0
+                Stock_Minimo REAL NOT NULL DEFAULT 0,
+                Categoria TEXT NOT NULL DEFAULT 'General'
             );
             """
         )
@@ -93,8 +94,13 @@ def inicializar_db() -> None:
             cur.execute("ALTER TABLE Productos ADD COLUMN ID_Visible INTEGER;")
         if "Stock_Minimo" not in columnas_productos:
             cur.execute("ALTER TABLE Productos ADD COLUMN Stock_Minimo REAL NOT NULL DEFAULT 0;")
+        if "Categoria" not in columnas_productos:
+            cur.execute("ALTER TABLE Productos ADD COLUMN Categoria TEXT NOT NULL DEFAULT 'General';")
 
         cur.execute("UPDATE Productos SET ID_Visible = ID_Producto WHERE ID_Visible IS NULL;")
+        cur.execute(
+            "UPDATE Productos SET Categoria = 'General' WHERE Categoria IS NULL OR TRIM(Categoria) = '';"
+        )
 
         cur.execute("PRAGMA table_info(Historial);")
         columnas_historial = {col[1] for col in cur.fetchall()}
@@ -107,6 +113,9 @@ def inicializar_db() -> None:
         )
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_productos_isdeleted ON Productos(IsDeleted);"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_productos_categoria ON Productos(Categoria);"
         )
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_historial_fecha ON Historial(Fecha);"
@@ -193,6 +202,7 @@ def CrearProducto(
     costo: float,
     tipo_unidad: str,
     stock_minimo: float = 0.0,
+    categoria: str = "General",
 ) -> None:
     """Crea un producto nuevo y lo guarda en la base de datos."""
     if not isinstance(id_visible, int) or isinstance(id_visible, bool) or id_visible <= 0:
@@ -218,6 +228,8 @@ def CrearProducto(
     if not isinstance(tipo_unidad, str) or not tipo_unidad.strip():
         raise ValueError("El tipo de unidad es obligatorio")
 
+    categoria_limpia = (categoria or "General").strip() or "General"
+
     with _conectar() as conn:
         cur = conn.cursor()
         cur.execute("SELECT ID_Producto FROM Productos WHERE ID_Visible = ?;", (id_visible,))
@@ -226,8 +238,9 @@ def CrearProducto(
         cur.execute(
             """
             INSERT INTO Productos
-                (Nombre, Cantidad, Precio, Costo, Tipo_unidad, IsDeleted, ID_Visible, Stock_Minimo)
-            VALUES (?, ?, ?, ?, ?, 0, ?, ?);
+                (Nombre, Cantidad, Precio, Costo, Tipo_unidad, IsDeleted,
+                 ID_Visible, Stock_Minimo, Categoria)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?);
             """,
             (
                 nombre.strip(),
@@ -237,6 +250,7 @@ def CrearProducto(
                 tipo_unidad.strip(),
                 id_visible,
                 stock_min_val,
+                categoria_limpia,
             ),
         )
         conn.commit()
@@ -248,7 +262,8 @@ def ConsultarInventario():
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT ID_Visible, Nombre, Cantidad, Precio, Costo, Tipo_unidad, IsDeleted, Stock_Minimo
+            SELECT ID_Visible, Nombre, Cantidad, Precio, Costo, Tipo_unidad,
+                   IsDeleted, Stock_Minimo, COALESCE(Categoria, 'General')
             FROM Productos
             WHERE IsDeleted = 0
             ORDER BY ID_Visible;
@@ -281,10 +296,49 @@ def ConsultarTodosLosProductos():
         cur.execute(
             """
             SELECT ID_Producto, ID_Visible, Nombre, Cantidad, Precio, Costo,
-                   Tipo_unidad, IsDeleted, Stock_Minimo
+                   Tipo_unidad, IsDeleted, Stock_Minimo, COALESCE(Categoria, 'General')
             FROM Productos
             ORDER BY IsDeleted, ID_Visible;
             """
+        )
+        return cur.fetchall()
+
+
+def ConsultarCategorias() -> list[str]:
+    """Devuelve las categorías distintas registradas en el catálogo."""
+    with _conectar() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT DISTINCT COALESCE(NULLIF(TRIM(Categoria), ''), 'General') AS cat
+            FROM Productos
+            ORDER BY cat COLLATE NOCASE;
+            """
+        )
+        cats = [row[0] for row in cur.fetchall()]
+    if "General" not in cats:
+        cats.insert(0, "General")
+    return cats
+
+
+def ConsultarKardexProducto(id_visible: int, limite: int = 40):
+    """Devuelve el historial reciente de movimientos de un producto específico."""
+    if not isinstance(id_visible, int) or isinstance(id_visible, bool) or id_visible <= 0:
+        raise ValueError("El ID del producto es inválido")
+    with _conectar() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT h.ID_Operacion, p.ID_Visible, p.Nombre, h.Fecha,
+                   h.Tipo_operacion, h.Cantidad_involucrada, h.Monto_operacion,
+                   COALESCE(h.Nota, '')
+            FROM Historial h
+            INNER JOIN Productos p ON p.ID_Producto = h.ID_Producto
+            WHERE p.ID_Visible = ?
+            ORDER BY h.ID_Operacion DESC
+            LIMIT ?;
+            """,
+            (id_visible, int(limite)),
         )
         return cur.fetchall()
 
@@ -344,6 +398,7 @@ def ActualizarProducto(
     costo: float,
     tipo_unidad: str,
     stock_minimo: float = 0.0,
+    categoria: str = "General",
 ) -> None:
     """Actualiza los datos editables de un producto activo."""
     if not isinstance(id_producto, int) or isinstance(id_producto, bool) or id_producto <= 0:
@@ -375,6 +430,8 @@ def ActualizarProducto(
     if not isinstance(tipo_unidad, str) or not tipo_unidad.strip():
         raise ValueError("El tipo de unidad es obligatorio")
 
+    categoria_limpia = (categoria or "General").strip() or "General"
+
     with _conectar() as conn:
         cur = conn.cursor()
         cur.execute(
@@ -395,7 +452,7 @@ def ActualizarProducto(
             """
             UPDATE Productos
             SET ID_Visible = ?, Nombre = ?, Cantidad = ?, Precio = ?, Costo = ?,
-                Tipo_unidad = ?, Stock_Minimo = ?
+                Tipo_unidad = ?, Stock_Minimo = ?, Categoria = ?
             WHERE ID_Producto = ? AND IsDeleted = 0;
             """,
             (
@@ -406,6 +463,7 @@ def ActualizarProducto(
                 costo_val,
                 tipo_unidad.strip(),
                 stock_min_val,
+                categoria_limpia,
                 id_producto_real,
             ),
         )
@@ -446,11 +504,14 @@ def RegistrarMovimiento(
         raise ValueError("El tipo de operación es inválido")
 
     tipo_operacion = tipo_operacion.strip().lower()
-    if tipo_operacion not in ("venta", "compra"):
-        raise ValueError("Tipo de operación inválido")
+    if tipo_operacion not in ("venta", "compra", "ajuste"):
+        raise ValueError("Tipo de operación inválido (usa compra, venta o ajuste)")
 
     cantidad_operacion_val = _validar_numero(cantidad_operacion, "La cantidad")
-    if cantidad_operacion_val <= 0:
+    if tipo_operacion == "ajuste":
+        if cantidad_operacion_val == 0:
+            raise ValueError("El ajuste debe ser distinto de cero")
+    elif cantidad_operacion_val <= 0:
         raise ValueError("La cantidad debe ser mayor que cero")
 
     nota_limpia = (nota or "").strip()[:240]
@@ -480,9 +541,15 @@ def RegistrarMovimiento(
                 raise ValueError("No hay suficiente stock")
             cambio_stock = -cantidad_operacion_val
             monto_operacion = precio * cantidad_operacion_val
-        else:
+        elif tipo_operacion == "compra":
             cambio_stock = cantidad_operacion_val
             monto_operacion = costo * cantidad_operacion_val
+        else:
+            if cantidad_actual + cantidad_operacion_val < 0:
+                conn.rollback()
+                raise ValueError("El ajuste dejaría el stock en negativo")
+            cambio_stock = cantidad_operacion_val
+            monto_operacion = 0.0
 
         fecha = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         try:
@@ -509,6 +576,119 @@ def RegistrarMovimiento(
         except sqlite3.Error:
             conn.rollback()
             raise ValueError("No se pudo guardar el movimiento. Inténtalo de nuevo.")
+
+
+def RegistrarMovimientoLote(
+    tipo_operacion: str,
+    items: list[dict],
+    nota: str = "",
+) -> dict:
+    """Registra múltiples productos en una sola transacción atómica de SQLite.
+
+    Cada elemento de ``items`` debe tener ``id_visible`` (int > 0) y ``cantidad``
+    (numérico: > 0 para compra/venta, != 0 para ajuste). Si cualquier producto no
+    existe o falla la validación de stock, se revierte todo el lote.
+    """
+    if not isinstance(tipo_operacion, str):
+        raise ValueError("El tipo de operación es inválido")
+
+    tipo_norm = tipo_operacion.strip().lower()
+    if tipo_norm not in ("venta", "compra", "ajuste"):
+        raise ValueError("Tipo de operación inválido (usa compra, venta o ajuste)")
+
+    if not items or not isinstance(items, list):
+        raise ValueError("Agrega al menos un producto a la lista")
+
+    # Agregar cantidades si un mismo producto aparece repetido en la lista
+    agregados: dict[int, float] = {}
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"El elemento {idx} del lote no es válido")
+        id_vis = item.get("id_visible")
+        if not isinstance(id_vis, int) or isinstance(id_vis, bool) or id_vis <= 0:
+            raise ValueError(f"El código del producto en la fila {idx} es inválido")
+        cantidad_val = _validar_numero(item.get("cantidad"), f"La cantidad del producto #{id_vis}")
+        if tipo_norm == "ajuste":
+            if cantidad_val == 0:
+                raise ValueError(f"El ajuste del producto #{id_vis} debe ser distinto de cero")
+        elif cantidad_val <= 0:
+            raise ValueError(f"La cantidad del producto #{id_vis} debe ser mayor que cero")
+        agregados[id_vis] = agregados.get(id_vis, 0.0) + cantidad_val
+
+    nota_limpia = (nota or "").strip()[:240]
+    fecha = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    total_monto = 0.0
+
+    with _conectar() as conn:
+        cur = conn.cursor()
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            for id_vis, cantidad_val in agregados.items():
+                if tipo_norm == "ajuste" and cantidad_val == 0:
+                    raise ValueError(f"El ajuste neto del producto #{id_vis} no puede ser cero")
+                cur.execute(
+                    """
+                    SELECT ID_Producto, Nombre, Precio, Costo, Cantidad
+                    FROM Productos
+                    WHERE ID_Visible = ? AND IsDeleted = 0;
+                    """,
+                    (id_vis,),
+                )
+                resultado = cur.fetchone()
+                if resultado is None:
+                    raise ValueError(f"No se encontró el producto #{id_vis}")
+
+                id_producto_real, nombre, precio, costo, cantidad_actual = resultado
+                if tipo_norm == "venta":
+                    if cantidad_val > cantidad_actual:
+                        raise ValueError(
+                            f"Stock insuficiente para '{nombre}' (#{id_vis}): "
+                            f"disponible {cantidad_actual:g}, solicitado {cantidad_val:g}"
+                        )
+                    cambio_stock = -cantidad_val
+                    monto_operacion = float(precio) * cantidad_val
+                elif tipo_norm == "compra":
+                    cambio_stock = cantidad_val
+                    monto_operacion = float(costo) * cantidad_val
+                else:
+                    if cantidad_actual + cantidad_val < 0:
+                        raise ValueError(
+                            f"El ajuste para '{nombre}' (#{id_vis}) dejaría el stock en negativo"
+                        )
+                    cambio_stock = cantidad_val
+                    monto_operacion = 0.0
+
+                cur.execute(
+                    "UPDATE Productos SET Cantidad = Cantidad + ? "
+                    "WHERE ID_Producto = ? AND IsDeleted = 0;",
+                    (cambio_stock, id_producto_real),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO Historial
+                        (ID_Producto, Fecha, Tipo_operacion, Cantidad_involucrada, Monto_operacion, Nota)
+                    VALUES (?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        id_producto_real,
+                        fecha,
+                        tipo_norm,
+                        cantidad_val,
+                        monto_operacion,
+                        nota_limpia,
+                    ),
+                )
+                total_monto += monto_operacion
+
+            conn.commit()
+        except ValueError:
+            conn.rollback()
+            raise
+        except sqlite3.Error:
+            conn.rollback()
+            raise ValueError("No se pudo guardar el lote de movimientos. Inténtalo de nuevo.")
+
+    return {"count": len(agregados), "total": round(total_monto, 2)}
 
 
 def CrearInforme(fecha_inicio, fecha_fin):
@@ -599,6 +779,138 @@ def ExportarInformeExcel(fecha_inicio, fecha_fin, nombre_archivo: str) -> None:
     df.to_excel(nombre_archivo, index=False)
 
 
+def ObtenerResumenInforme(fecha_inicio, fecha_fin, stock_minimo_defecto: float = 5.0) -> dict:
+    """Devuelve registros enriquecidos, serie diaria, utilidad estimada, top productos y reposición."""
+    inicio = ConvertirFecha(fecha_inicio, "La fecha de inicio")
+    fin = ConvertirFecha(fecha_fin, "La fecha de fin")
+    if inicio > fin:
+        raise ValueError("La fecha de inicio no puede ser mayor que la fecha final")
+
+    inicio_texto = inicio.strftime("%Y-%m-%d 00:00:00")
+    fin_texto = fin.strftime("%Y-%m-%d 23:59:59")
+
+    with _conectar() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT h.ID_Operacion, p.ID_Visible, COALESCE(p.Nombre, 'Producto eliminado'),
+                   h.Fecha, h.Tipo_operacion, h.Cantidad_involucrada, h.Monto_operacion,
+                   COALESCE(h.Nota, ''), COALESCE(p.Costo, 0)
+            FROM Historial h
+            LEFT JOIN Productos p ON p.ID_Producto = h.ID_Producto
+            WHERE h.Fecha BETWEEN ? AND ?
+            ORDER BY h.Fecha DESC, h.ID_Operacion DESC;
+            """,
+            (inicio_texto, fin_texto),
+        )
+        filas = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT ID_Visible, Nombre, Cantidad, Tipo_unidad, Stock_Minimo,
+                   COALESCE(Categoria, 'General')
+            FROM Productos
+            WHERE IsDeleted = 0
+            ORDER BY Cantidad ASC, ID_Visible ASC;
+            """
+        )
+        activos = cur.fetchall()
+
+    total_ventas = 0.0
+    total_compras = 0.0
+    costo_vendido = 0.0
+    ajustes = 0
+    diario: dict[str, dict[str, float]] = {}
+    top_map: dict[tuple[int | None, str], dict] = {}
+    registros: list[dict] = []
+
+    for fila in filas:
+        id_op, id_vis, nombre, fecha, tipo, cantidad, monto, nota, costo_u = fila
+        tipo_norm = (tipo or "").strip().lower()
+        dia = str(fecha)[:10]
+        if dia not in diario:
+            diario[dia] = {"ventas": 0.0, "compras": 0.0}
+
+        if tipo_norm == "venta":
+            total_ventas += float(monto)
+            costo_vendido += float(costo_u) * float(cantidad)
+            diario[dia]["ventas"] += float(monto)
+            key = (id_vis, nombre)
+            if key not in top_map:
+                top_map[key] = {
+                    "id_visible": id_vis,
+                    "producto": nombre,
+                    "unidades": 0.0,
+                    "ingresos": 0.0,
+                }
+            top_map[key]["unidades"] += float(cantidad)
+            top_map[key]["ingresos"] += float(monto)
+        elif tipo_norm == "compra":
+            total_compras += float(monto)
+            diario[dia]["compras"] += float(monto)
+        else:
+            ajustes += 1
+
+        registros.append(
+            {
+                "id_operacion": id_op,
+                "id_visible": id_vis,
+                "producto": nombre,
+                "fecha": fecha,
+                "tipo": tipo_norm,
+                "cantidad": float(cantidad),
+                "monto": float(monto),
+                "nota": nota,
+            }
+        )
+
+    serie_diaria = [
+        {
+            "fecha": d,
+            "label": d[5:],
+            "ventas": round(v["ventas"], 2),
+            "compras": round(v["compras"], 2),
+        }
+        for d, v in sorted(diario.items())
+    ]
+
+    top_productos = sorted(
+        top_map.values(), key=lambda x: (x["ingresos"], x["unidades"]), reverse=True
+    )[:6]
+
+    reposicion: list[dict] = []
+    for id_vis, nombre, cantidad, unidad, stock_min, categoria in activos:
+        min_efectivo = float(stock_min) if float(stock_min) > 0 else float(stock_minimo_defecto)
+        if float(cantidad) <= min_efectivo:
+            sugerido = max(1.0, round(min_efectivo * 2 - float(cantidad), 2))
+            reposicion.append(
+                {
+                    "id_visible": id_vis,
+                    "producto": nombre,
+                    "categoria": categoria,
+                    "cantidad": float(cantidad),
+                    "minimo": min_efectivo,
+                    "unidad": unidad,
+                    "sugerido": sugerido,
+                }
+            )
+
+    return {
+        "registros": registros,
+        "serie_diaria": serie_diaria,
+        "totales": {
+            "ventas": round(total_ventas, 2),
+            "compras": round(total_compras, 2),
+            "balance": round(total_ventas - total_compras, 2),
+            "utilidad_estimada": round(total_ventas - costo_vendido, 2),
+            "operaciones": len(registros),
+            "ajustes": ajustes,
+        },
+        "top_productos": top_productos,
+        "reposicion": reposicion[:12],
+    }
+
+
 def ExportarInventarioExcel(nombre_archivo: str) -> None:
     """Exporta el catálogo activo de inventario a un archivo Excel."""
     productos = ConsultarInventario()
@@ -608,7 +920,7 @@ def ExportarInventarioExcel(nombre_archivo: str) -> None:
     import pandas as pd  # Importación perezosa
 
     filas = [
-        (p[0], p[1], p[2], p[7], p[5], p[3], p[4], p[2] * p[3])
+        (p[0], p[1], p[8], p[2], p[7], p[5], p[3], p[4], p[2] * p[3])
         for p in productos
     ]
     df = pd.DataFrame(
@@ -616,6 +928,7 @@ def ExportarInventarioExcel(nombre_archivo: str) -> None:
         columns=[
             "Codigo",
             "Producto",
+            "Categoria",
             "Cantidad",
             "Stock_Minimo",
             "Unidad",

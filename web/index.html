@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Almacén — Gestión de inventario</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar: warm ledger rail with sliding active indicator -->
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 20 7.5v9L12 21 4 16.5v-9L12 3Z"/>
+            <path d="M4 7.5 12 12l8-4.5"/>
+            <path d="M12 12v9"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Almacén</span>
+          <span class="brand-sub">Libro de existencias</span>
+        </div>
+      </div>
+
+      <nav class="nav-group" id="sidebar-nav" aria-label="Vistas">
+        <span class="nav-active-pill" id="nav-active-pill" aria-hidden="true"></span>
+        <button class="nav-item active" data-view="inventario" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5"/><path d="M12 12v9"/></svg>
+          <span>Inventario</span>
+          <span class="nav-count mono" id="nav-count-inv">0</span>
+        </button>
+        <button class="nav-item" data-view="operaciones" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16m-4-4 4 4-4 4"/><path d="M20 16H4m4-4-4 4 4 4"/></svg>
+          <span>Ventas y Compras</span>
+          <span class="nav-count mono hidden" id="nav-count-cart">0</span>
+        </button>
+        <button class="nav-item" data-view="informes" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><rect x="6" y="12" width="3.5" height="8" rx="1"/><rect x="11.25" y="6" width="3.5" height="14" rx="1"/><rect x="16.5" y="10" width="3.5" height="10" rx="1"/></svg>
+          <span>Historial e Informes</span>
+          <span class="nav-count mono hidden" id="nav-count-ops">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-divider"></div>
+
+      <div class="sidebar-categories" id="sidebar-categories-wrap">
+        <div class="sidebar-cat-label">Categorías</div>
+        <div class="sidebar-cat-list" id="sidebar-cat-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="footer-btn" id="btn-open-settings" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+          <span>Ajustes</span>
+        </button>
+        <button class="footer-btn" id="btn-theme-toggle" type="button">
+          <span class="theme-icon" id="theme-icon"></span>
+          <span id="theme-label">Cambiar a tema claro</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <!-- VIEW 1: INVENTARIO (Open Ledger — no card boxes) -->
+      <section class="view active" id="view-inventario">
+        <header class="page-header">
+          <h1 class="page-title">Inventario <span class="title-context" id="inv-title-context">0 artículos</span></h1>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-export-catalog" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-4.5-4L12 15.5 16.5 11"/><path d="M4 16v3.5h16V16"/></svg>
+              Exportar Excel
+            </button>
+            <button class="btn btn-primary" id="btn-new-product" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Nuevo producto
+            </button>
+          </div>
+        </header>
+
+        <!-- Open Ledger KPI Strip + Interactive Stock Health Bar -->
+        <div class="ledger-strip">
+          <div class="ledger-metrics">
+            <div class="ledger-metric ledger-metric-primary">
+              <div class="kpi-label">Valor en inventario</div>
+              <div class="kpi-value mono" id="kpi-total-value">$0.00</div>
+              <div class="kpi-meta" id="kpi-total-cost">Costo acumulado $0.00</div>
+            </div>
+
+            <div class="ledger-metric">
+              <div class="kpi-label">Productos activos</div>
+              <div class="kpi-value mono" id="kpi-total-count">0</div>
+              <div class="kpi-meta" id="kpi-total-units">0 unidades en existencias</div>
+            </div>
+
+            <div class="ledger-metric">
+              <div class="kpi-label">Alertas de stock</div>
+              <div class="kpi-value mono" id="kpi-alerts-count">0</div>
+              <div class="kpi-meta" id="kpi-alerts-meta">Mínimo por defecto: 5 uds</div>
+            </div>
+          </div>
+
+          <div class="health-bar-block" aria-label="Salud del inventario">
+            <div class="health-bar-track">
+              <span class="health-seg normal" id="health-seg-normal" style="flex-grow: 1"></span>
+              <span class="health-seg bajo" id="health-seg-bajo" style="flex-grow: 0"></span>
+              <span class="health-seg agotado" id="health-seg-agotado" style="flex-grow: 0"></span>
+            </div>
+            <div class="health-legend">
+              <button class="health-legend-btn" type="button" data-health-filter="all">
+                <span class="health-dot normal"></span>
+                <span>Normal</span>
+                <span class="mono" id="health-count-normal">0</span>
+              </button>
+              <button class="health-legend-btn" type="button" data-health-filter="low">
+                <span class="health-dot bajo"></span>
+                <span>Stock bajo</span>
+                <span class="mono" id="health-count-bajo">0</span>
+              </button>
+              <button class="health-legend-btn" type="button" data-health-filter="low">
+                <span class="health-dot agotado"></span>
+                <span>Agotado</span>
+                <span class="mono" id="health-count-agotado">0</span>
+              </button>
+              <span class="health-pct mono" id="health-pct-ok">0% en nivel óptimo</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+            <input type="text" id="inv-search" placeholder="Buscar por código, nombre o categoría" autocomplete="off" />
+          </div>
+
+          <div class="segmented" id="inv-filter-segment">
+            <span class="seg-indicator" aria-hidden="true"></span>
+            <button class="seg-btn active" data-filter="all" type="button">Activos</button>
+            <button class="seg-btn" data-filter="low" type="button">Stock bajo</button>
+            <button class="seg-btn" data-filter="trash" type="button">Papelera</button>
+          </div>
+
+          <select class="select-input" id="inv-category-filter" aria-label="Filtrar por categoría">
+            <option value="">Todas las categorías</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table class="data-table" id="inv-table">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="id_visible" style="width: 92px">Código</th>
+                  <th class="sortable" data-sort="nombre">Producto</th>
+                  <th class="sortable" data-sort="categoria" style="width: 136px">Categoría</th>
+                  <th class="sortable num" data-sort="cantidad" style="width: 168px">Stock</th>
+                  <th class="sortable num" data-sort="precio" style="width: 112px">Precio</th>
+                  <th class="sortable num" data-sort="costo" style="width: 112px">Costo</th>
+                  <th class="sortable num" data-sort="margen" style="width: 88px">Margen</th>
+                  <th style="width: 112px">Estado</th>
+                </tr>
+              </thead>
+              <tbody id="inv-tbody"></tbody>
+            </table>
+          </div>
+          <div class="empty-state hidden" id="inv-empty">
+            <svg class="empty-svg" width="56" height="48" viewBox="0 0 56 48" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M28 5 49 16v18L28 45 7 34V16L28 5Z"/>
+              <path d="M7 16 28 27l21-11"/>
+              <path d="M28 27v18"/>
+              <path d="M17.5 10.5 38.5 21.5" stroke-dasharray="2.5 2.5"/>
+            </svg>
+            <p class="empty-title">No hay productos para mostrar</p>
+            <p class="empty-sub">Agrega un producto nuevo o ajusta los filtros activos</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: VENTAS Y COMPRAS (Open catalog + single focal Remisión surface) -->
+      <section class="view" id="view-operaciones">
+        <header class="page-header">
+          <h1 class="page-title">Ventas y Compras <span class="title-context" id="ops-title-context">Venta</span></h1>
+        </header>
+
+        <div class="ops-split">
+          <!-- Left: Card-free fast catalog -->
+          <div class="ops-catalog-panel">
+            <div class="ops-catalog-toolbar">
+              <div class="search-box ops-search-box">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+                <input type="text" id="ops-search" placeholder="Buscar o escanear código y pulsar Enter" autocomplete="off" />
+              </div>
+              <select class="select-input" id="ops-category-filter" aria-label="Filtrar categoría">
+                <option value="">Todas</option>
+              </select>
+            </div>
+
+            <div class="ops-catalog-head">
+              <span>Producto</span>
+              <span class="num">Existencia</span>
+              <span class="num" id="ops-price-col-label">Precio</span>
+            </div>
+
+            <div class="ops-catalog-list" id="ops-catalog-list"></div>
+            <div class="empty-state hidden" id="ops-catalog-empty">
+              <svg class="empty-svg" width="52" height="44" viewBox="0 0 56 48" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M28 5 49 16v18L28 45 7 34V16L28 5Z"/>
+                <path d="M7 16 28 27l21-11"/>
+                <path d="M28 27v18"/>
+              </svg>
+              <p class="empty-title">Sin productos disponibles</p>
+              <p class="empty-sub">Prueba con otro término o agrega productos en Inventario</p>
+            </div>
+          </div>
+
+          <!-- Right: Sole elevated focal surface — Remisión Slip -->
+          <div class="ops-ticket-panel">
+            <div class="remision-meta">
+              <span class="remision-folio mono" id="ops-folio">Remisión · Venta</span>
+              <span class="remision-time mono" id="ops-clock">—</span>
+            </div>
+
+            <div class="ops-ticket-head">
+              <div class="segmented ops-type-seg" id="ops-type-segment">
+                <span class="seg-indicator" aria-hidden="true"></span>
+                <button class="seg-btn active" data-op="venta" type="button">Venta</button>
+                <button class="seg-btn" data-op="compra" type="button">Compra</button>
+                <button class="seg-btn" data-op="ajuste" type="button">Ajuste</button>
+              </div>
+              <button class="btn btn-ghost" id="btn-ops-clear" type="button">Vaciar</button>
+            </div>
+
+            <div class="ops-cart-list" id="ops-cart-list"></div>
+
+            <div class="empty-state ops-cart-empty" id="ops-cart-empty">
+              <svg class="empty-svg" width="48" height="52" viewBox="0 0 48 54" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 6h30v42l-5-3-5 3-5-3-5 3-5-3-5 3V6Z"/>
+                <path d="M16 17h16"/>
+                <path d="M16 24h16"/>
+                <path d="M16 31h10"/>
+              </svg>
+              <p class="empty-title">Remisión vacía</p>
+              <p class="empty-sub">Haz clic en los productos de la izquierda para agregarlos</p>
+            </div>
+
+            <div class="ops-ticket-footer">
+              <div class="field-group">
+                <label class="field-label" for="ops-note">Nota compartida (opcional)</label>
+                <input class="text-input" id="ops-note" type="text" placeholder="Factura, cliente o motivo" />
+              </div>
+
+              <div class="remision-perforation" aria-hidden="true"></div>
+
+              <div class="ops-summary-row">
+                <span class="muted" id="ops-summary-meta">0 productos</span>
+                <strong class="mono ops-total-value" id="ops-total-value">$0.00</strong>
+              </div>
+
+              <div class="form-error hidden" id="ops-error"></div>
+
+              <button class="btn btn-primary ops-confirm-btn" id="btn-ops-confirm" type="button" disabled>
+                Confirmar venta
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: HISTORIAL E INFORMES (Open Ledger + quiet recessed chart canvas) -->
+      <section class="view" id="view-informes">
+        <header class="page-header">
+          <h1 class="page-title">Historial e Informes <span class="title-context" id="rep-title-context">30 días</span></h1>
+          <div class="header-actions">
+            <button class="btn btn-primary" id="btn-export-report" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-4.5-4L12 15.5 16.5 11"/><path d="M4 16v3.5h16V16"/></svg>
+              Exportar Excel
+            </button>
+          </div>
+        </header>
+
+        <div class="toolbar">
+          <div class="segmented" id="rep-preset-segment">
+            <span class="seg-indicator" aria-hidden="true"></span>
+            <button class="seg-btn" data-preset="today" type="button">Hoy</button>
+            <button class="seg-btn" data-preset="7d" type="button">7 días</button>
+            <button class="seg-btn active" data-preset="30d" type="button">30 días</button>
+            <button class="seg-btn" data-preset="month" type="button">Este mes</button>
+          </div>
+
+          <div class="date-range-group">
+            <input class="text-input mono date-input" type="date" id="rep-start" />
+            <span class="muted-sep">a</span>
+            <input class="text-input mono date-input" type="date" id="rep-end" />
+            <button class="btn btn-secondary" id="btn-query-report" type="button">Consultar</button>
+          </div>
+        </div>
+
+        <div class="analytics-band">
+          <div class="chart-block">
+            <div class="chart-top">
+              <div>
+                <div class="kpi-label" style="margin-bottom:4px">Ventas del periodo</div>
+                <div class="chart-headline-row">
+                  <span class="chart-headline mono" id="chart-headline-ventas">$0.00</span>
+                  <span class="chart-substat mono" id="chart-headline-utilidad">Utilidad $0.00</span>
+                </div>
+              </div>
+              <div class="chart-right-meta">
+                <span class="chart-legend mono" id="chart-hover-readout">Ventas arriba · Compras abajo</span>
+              </div>
+            </div>
+            <div class="chart-container" id="cashflow-chart"></div>
+          </div>
+
+          <div class="summary-block">
+            <div class="card-head">
+              <span class="card-title">Resumen del periodo</span>
+            </div>
+            <div class="metric-list">
+              <div class="metric-row">
+                <span>Ventas</span>
+                <span class="mono metric-accent" id="rep-ventas">$0.00</span>
+              </div>
+              <div class="metric-row">
+                <span>Compras</span>
+                <span class="mono" id="rep-compras">$0.00</span>
+              </div>
+              <div class="metric-row">
+                <span>Utilidad estimada</span>
+                <span class="mono" id="rep-utilidad">$0.00</span>
+              </div>
+              <div class="metric-row">
+                <span>Balance neto</span>
+                <span class="mono" id="rep-balance">$0.00</span>
+              </div>
+              <div class="metric-row last">
+                <span>Operaciones</span>
+                <span class="mono muted" id="rep-ops">0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="secondary-insights">
+          <div class="insight-block">
+            <div class="card-head">
+              <span class="card-title">Productos con mayor venta</span>
+              <span class="mono muted" style="font-size:12px">Ingresos en periodo</span>
+            </div>
+            <div class="ranked-list" id="rep-top-list"></div>
+          </div>
+
+          <div class="insight-block insight-divider-left">
+            <div class="card-head">
+              <span class="card-title">Por reabastecer</span>
+              <span class="mono muted" style="font-size:12px">Stock ≤ mínimo</span>
+            </div>
+            <div class="ranked-list" id="rep-restock-list"></div>
+          </div>
+        </div>
+
+        <div class="ledger-history-section">
+          <div class="toolbar">
+            <h2 class="section-heading">Historial del periodo</h2>
+            <div class="segmented" id="rep-type-filter">
+              <span class="seg-indicator" aria-hidden="true"></span>
+              <button class="seg-btn active" data-filter="all" type="button">Todos</button>
+              <button class="seg-btn" data-filter="venta" type="button">Ventas</button>
+              <button class="seg-btn" data-filter="compra" type="button">Compras</button>
+              <button class="seg-btn" data-filter="ajuste" type="button">Ajustes</button>
+            </div>
+            <div class="search-box search-compact">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+              <input type="text" id="rep-history-search" placeholder="Buscar producto o nota" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="table-wrap table-wrap-report">
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width: 92px">Código</th>
+                    <th>Producto</th>
+                    <th style="width: 164px">Fecha</th>
+                    <th style="width: 104px">Operación</th>
+                    <th class="num" style="width: 104px">Cantidad</th>
+                    <th class="num" style="width: 116px">Monto</th>
+                    <th>Nota</th>
+                  </tr>
+                </thead>
+                <tbody id="rep-tbody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state hidden" id="rep-empty">
+              <p class="empty-title">Sin movimientos en este rango</p>
+              <p class="empty-sub">Amplía las fechas o registra operaciones en Ventas y Compras</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Slide-over Kardex Drawer (always mounted for smooth open/close transitions) -->
+  <div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+  <aside class="drawer" id="kardex-drawer" aria-label="Detalle de producto" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-sku mono" id="drawer-sku">#0001</div>
+        <h2 class="drawer-title" id="drawer-title">Producto</h2>
+        <div class="drawer-meta" id="drawer-meta">General</div>
+      </div>
+      <button class="icon-btn" id="btn-close-drawer" type="button" aria-label="Cerrar panel">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-stats">
+        <div class="mini-stat">
+          <span>Stock actual</span>
+          <strong class="mono" id="drawer-stock">0</strong>
+        </div>
+        <div class="mini-stat">
+          <span>Mínimo</span>
+          <strong class="mono" id="drawer-min">5</strong>
+        </div>
+        <div class="mini-stat">
+          <span>Precio</span>
+          <strong class="mono" id="drawer-price">$0.00</strong>
+        </div>
+        <div class="mini-stat">
+          <span>Margen</span>
+          <strong class="mono" id="drawer-margin">—</strong>
+        </div>
+      </div>
+
+      <div class="drawer-actions" id="drawer-actions-active">
+        <button class="btn btn-secondary" id="btn-drawer-edit" type="button">Editar</button>
+        <button class="btn btn-danger" id="btn-drawer-delete" type="button">Mover a papelera</button>
+      </div>
+
+      <div class="drawer-actions hidden" id="drawer-actions-trash">
+        <button class="btn btn-primary" id="btn-drawer-restore" type="button">Restaurar producto</button>
+        <button class="btn btn-danger" id="btn-drawer-purge" type="button">Eliminar definitivo</button>
+      </div>
+
+      <div class="drawer-section" id="drawer-quick-adjust-section">
+        <h3 class="drawer-section-title">Ajuste rápido de stock</h3>
+        <div class="drawer-quick-grid">
+          <input class="text-input mono" id="drawer-adj-qty" type="number" step="any" placeholder="+5 o -2" />
+          <input class="text-input" id="drawer-adj-note" type="text" placeholder="Motivo (merma, conteo)" />
+        </div>
+        <button class="btn btn-secondary" id="btn-drawer-adj" type="button" style="width: 100%; margin-top: 10px">
+          Aplicar ajuste
+        </button>
+      </div>
+
+      <div class="drawer-section">
+        <h3 class="drawer-section-title">Kardex reciente</h3>
+        <div class="kardex-list" id="drawer-kardex-list"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settings-modal-backdrop">
+    <div class="modal modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="settings-modal-title">Ajustes</h2>
+        <button class="icon-btn" id="btn-close-settings" type="button" aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body settings-modal-body">
+        <div class="settings-block">
+          <h3 class="card-title">Stock mínimo por defecto</h3>
+          <p class="card-desc">
+            Unidades usadas para alertar productos que no tienen un mínimo individual definido.
+          </p>
+          <div class="inline-form">
+            <input class="text-input mono" id="cfg-min-stock" type="number" min="0" step="any" style="width: 120px" />
+            <span class="muted-sep">unidades</span>
+            <button class="btn btn-primary" id="btn-save-min-stock" type="button">Guardar</button>
+          </div>
+        </div>
+
+        <div class="settings-block">
+          <h3 class="card-title">Base de datos local</h3>
+          <p class="card-desc">
+            Respalda o restaura tu archivo SQLite sin cerrar la aplicación.
+          </p>
+          <div class="db-path-box mono" id="cfg-db-path">inventario.db</div>
+          <div class="inline-form" style="margin-top: 12px">
+            <button class="btn btn-secondary" id="btn-backup-db" type="button">Respaldar</button>
+            <button class="btn btn-secondary" id="btn-restore-db" type="button">Restaurar</button>
+            <button class="btn btn-danger" id="btn-reset-ids" type="button" style="margin-left: auto">
+              Reiniciar numeración
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Product Modal -->
+  <div class="modal-backdrop hidden" id="product-modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-title">Nuevo producto</h2>
+        <button class="icon-btn" id="btn-close-modal" type="button" aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <form id="product-form" class="modal-body">
+        <div class="form-grid">
+          <div class="field-group">
+            <label class="field-label" for="prod-id">Código (ID)</label>
+            <input class="text-input mono" id="prod-id" type="number" min="1" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="prod-unidad">Unidad</label>
+            <select class="select-input" id="prod-unidad">
+              <option value="pz">pz</option>
+              <option value="kg">kg</option>
+              <option value="g">g</option>
+              <option value="l">l</option>
+              <option value="ml">ml</option>
+              <option value="m">m</option>
+              <option value="cm">cm</option>
+            </select>
+          </div>
+          <div class="field-group span-2">
+            <label class="field-label" for="prod-nombre">Nombre del producto</label>
+            <input class="text-input" id="prod-nombre" type="text" required />
+          </div>
+          <div class="field-group span-2">
+            <label class="field-label" for="prod-categoria">Categoría</label>
+            <input class="text-input" id="prod-categoria" type="text" list="categories-datalist" value="General" />
+            <datalist id="categories-datalist"></datalist>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="prod-cantidad">Cantidad en stock</label>
+            <input class="text-input mono" id="prod-cantidad" type="number" min="0" step="any" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="prod-stock-min">Stock mínimo (0 = defecto)</label>
+            <input class="text-input mono" id="prod-stock-min" type="number" min="0" step="any" value="0" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="prod-precio">Precio de venta</label>
+            <input class="text-input mono" id="prod-precio" type="number" min="0" step="any" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="prod-costo">Costo de compra</label>
+            <input class="text-input mono" id="prod-costo" type="number" min="0" step="any" required />
+          </div>
+        </div>
+        <div class="form-error hidden" id="product-form-error"></div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="btn-cancel-modal" type="button">Cancelar</button>
+          <button class="btn btn-primary" id="btn-submit-product" type="submit">Guardar producto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
